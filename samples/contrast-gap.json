@@ -1,0 +1,10 @@
+{
+  "lesson_id": "qinghe-contrast-gap",
+  "title": "青禾社区朗读班 · 对照领读",
+  "cues": [
+    {"key": "jia", "name": "甲 · 开句", "text": "先 慢"},
+    {"key": "yi", "name": "乙 · 接句", "text": "细读 后"},
+    {"key": "bing", "name": "丙 · 收句", "text": "合读"}
+  ],
+  "order": ["jia", "yi", "bing"]
+}
