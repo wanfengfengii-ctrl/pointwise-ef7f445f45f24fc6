@@ -3,6 +3,9 @@ import sqlite3
 from catalog.cues import CueCatalog, CueNotFound
 from catalog.lessons import LessonStore
 from catalog.order import CueOrder
+from contrast.model import ContrastNotFound
+from contrast.service import common_edit, sign_pair
+from contrast.store import ContrastIssueStore, ContrastStore
 from drafts.cards import DraftCard, DraftConflict, DraftStore
 from drafts.edits import commit_card_edit
 from drafts.ranges import TextRange
@@ -12,12 +15,14 @@ from issue.eligibility import check_issue_eligibility
 from proofs.pairs import ProofConflict, ProofNotFound, ProofStore
 from proofs.pending import PendingStore
 from proofs.projection import build_proof_view, project_proof_edit
-from proofs.resolution import locate_pending_span, resolve_replacement
+from proofs.resolution import locate_pending_span, resolve_replacement, resolve_with_contrast
 from proofs.separation import read_separation, separate_proof
 from workspace.cards import notice, render_card_page, render_order_page
+from workspace.contrast_page import render_contrast_page
 from workspace.forms import (
-    Fields, FormError, object_id, one, parse_edit_form, parse_guide_form, parse_issue_form,
-    parse_pair_form, parse_resolution_form, parse_separate_form,
+    Fields, FormError, object_id, one, parse_contrast_edit_form, parse_contrast_sign_form,
+    parse_edit_form, parse_guide_form, parse_issue_form, parse_pair_form,
+    parse_resolution_request, parse_separate_form,
 )
 from workspace.issue_page import render_issue_page, render_issue_result
 from workspace.proof_page import render_proof_page, render_resolution_page, render_separation_page
@@ -32,14 +37,18 @@ class TeacherActions:
         self.revisions = RevisionStore(connection)
         self.proofs = ProofStore(connection)
         self.pending = PendingStore(connection)
+        self.contrasts = ContrastStore(connection)
+        self.contrast_records = ContrastIssueStore(connection)
         self.issuer = IssueService(connection)
 
     def guide_page(self, lesson_id: str) -> str:
         lesson = self.lessons.require_lesson(lesson_id)
         cues = self.catalog.list_for_lesson(lesson_id)
         pending = self.pending.list_open_for_cards(tuple(cue.card_id for cue in cues))
+        contrasts = self.contrasts.list_for_lesson(lesson_id)
         return render_order_page(lesson, cues, self.order.list_card_ids(lesson_id),
-                                 self.proofs.list_open(lesson_id), tuple(item.proof_id for item in pending))
+                                 self.proofs.list_open(lesson_id), tuple(item.proof_id for item in pending),
+                                 tuple(item.contrast_id for item in contrasts))
 
     def guide(self, fields: Fields) -> str:
         lesson_id, keys = parse_guide_form(fields)
@@ -107,10 +116,46 @@ class TeacherActions:
         return render_separation_page(result, states)
 
     def resolve(self, fields: Fields) -> str:
-        pending_id, target = parse_resolution_form(fields)
+        pending_id, target, open_contrast = parse_resolution_request(fields)
+        if open_contrast:
+            result = resolve_with_contrast(
+                self.pending, self.drafts, self.revisions, self.contrasts, self.catalog,
+                pending_id, target,
+            )
+            return self.contrast_page(result.contrast.contrast_id)
         result = resolve_replacement(self.pending, self.drafts, self.revisions, pending_id, target)
         states = check_issue_eligibility(self.drafts, self.pending, result.pending.candidates)
         return render_resolution_page(result, states)
+
+    def _contrast_cues(self, contrast) -> dict:
+        return {card_id: self.catalog.get(card_id) for card_id in contrast.card_ids}
+
+    def contrast_page(self, contrast_id: int, message: str = '', signed=None) -> str:
+        contrast = self.contrasts.get(contrast_id)
+        return render_contrast_page(contrast, self._contrast_cues(contrast), message, signed)
+
+    def contrast_edit(self, fields: Fields) -> str:
+        form = parse_contrast_edit_form(fields)
+        common_edit(self.contrasts, form.contrast_id, form.version, form.card_id,
+                    form.start, form.end, form.replacement, form.origin)
+        return self.contrast_page(form.contrast_id)
+
+    def contrast_edit_error(self, fields: Fields, message: str) -> str:
+        try:
+            contrast_id = object_id(fields, 'contrast')
+            self.contrasts.get(contrast_id)
+            return self.contrast_page(contrast_id, message)
+        except (FormError, ContrastNotFound):
+            return '<h1>对照稿未受理</h1>' + notice(message)
+
+    def contrast_sign_error(self, fields: Fields, message: str) -> str:
+        return self.contrast_edit_error(fields, message)
+
+    def contrast_sign(self, fields: Fields) -> str:
+        form = parse_contrast_sign_form(fields)
+        issue = sign_pair(self.contrasts, self.contrast_records, self.issuer.issued,
+                          self.catalog, form.contrast_id, form.version)
+        return self.contrast_page(form.contrast_id, signed=issue)
 
     def issue_page(self, lesson_id: str, message: str = '') -> str:
         lesson = self.lessons.require_lesson(lesson_id)

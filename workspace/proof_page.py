@@ -56,7 +56,9 @@ def render_separation_page(result: SeparationResult, states: Sequence[IssueEligi
         for card in result.cards
     )
     fields = (hidden('pending', pending.pending_id) + '<label>完整替换归入哪张卡 '
-              f'<select name="target" required><option value="">请选择</option>{options}</select></label>')
+              f'<select name="target" required><option value="">请选择</option>{options}</select></label>'
+              '<label><input type="checkbox" name="contrast" value="1"> 同时开对照稿'
+              '（紧前原话版 / 紧后勘正版）</label>')
     deletion = '<p>这是一次跨卡删除，仍需确认归属。</p>' if pending.replacement == '' else ''
     return (content + f'<h2>待归属改写 {pending.pending_id}</h2>'
             f'<div class="body" data-replacement="{pending.pending_id}">{escape(pending.replacement)}</div>'

@@ -24,6 +24,11 @@ button { background: #12594a; color: white; border: 0; border-radius: .3rem; pad
 .positions { display: flex; flex-wrap: wrap; gap: .3rem; margin: .7rem 0; }
 .positions span { border: 1px solid #c9d6ce; padding: .1rem .4rem; }
 .positions small { margin-inline-end: .35rem; color: #43584c; }
+.contrast { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.version { background: white; border: 1px solid #c9d6ce; border-radius: .55rem; padding: .8rem; }
+.version[data-side=corrected] { border-color: #8bb59d; }
+.gaps { margin: .3rem 0; padding-inline-start: 1.2rem; }
 [role=alert] { border-color: #a04727; }
 '''
 
@@ -80,6 +85,7 @@ def selection_fields(text: str) -> str:
 def render_order_page(
     lesson: Lesson, cues: Sequence[Cue], ordered_ids: Sequence[int],
     open_proofs: Sequence[int] = (), pending_proofs: Sequence[int] = (),
+    contrasts: Sequence[int] = (),
 ) -> str:
     by_id = {cue.card_id: cue for cue in cues}
     ordered = [by_id[card_id] for card_id in ordered_ids]
@@ -106,6 +112,9 @@ def render_order_page(
     review_links += ''.join(
         f'<li><a href="/separate?proof={i}">处理校样 {i} 的待归属改写</a></li>'
         for i in pending_proofs
+    )
+    review_links += ''.join(
+        f'<li><a href="/contrast?contrast={i}">打开对照稿 {i}</a></li>' for i in contrasts
     )
     reviews = f'<h2>等待办理的校样</h2><ul>{review_links}</ul>' if review_links else ''
     return (f'<h1>{escape(lesson.title)}</h1><h2>当前领读顺序</h2><ol>{listing}</ol>{guide}{pair}'

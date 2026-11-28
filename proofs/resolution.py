@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 
+from catalog.cues import CueCatalog
+from contrast.model import Contrast, new_contrast
+from contrast.store import ContrastStore
 from drafts.cards import DraftCard, DraftStore
 from drafts.edits import EditCommand, commit_card_edits
 from drafts.ranges import TextRange, validate_range
@@ -11,6 +14,7 @@ from proofs.pending import PendingReplacement, PendingSpan, PendingStore, Resolu
 class ResolutionResult:
     pending: PendingReplacement
     cards: tuple[DraftCard, ...]
+    contrast: Contrast | None = None
 
 
 def locate_pending_span(
@@ -31,10 +35,10 @@ def locate_pending_span(
     return validate_range(current.text, span)
 
 
-def resolve_replacement(
+def _plan(
     pending: PendingStore, drafts: DraftStore, revisions: RevisionStore,
     pending_id: int, target_id: int,
-) -> ResolutionResult:
+) -> tuple[PendingReplacement, list[tuple[DraftCard, TextRange, str]]]:
     item = pending.get(pending_id)
     if item.target_id is not None:
         raise ResolutionConflict('该改写已结清，请打开拆回结果查看去向')
@@ -45,6 +49,39 @@ def resolve_replacement(
         card = drafts.get_current(origin.card_id)
         span = locate_pending_span(origin, card, revisions)
         replacement = item.replacement if card.card_id == target_id else ''
-        edits.append((card, EditCommand(span, replacement)))
-    cards = commit_card_edits(drafts, revisions, edits, f'resolution:{pending_id}')
+        edits.append((card, span, replacement))
+    return item, edits
+
+
+def resolve_replacement(
+    pending: PendingStore, drafts: DraftStore, revisions: RevisionStore,
+    pending_id: int, target_id: int,
+) -> ResolutionResult:
+    item, plan = _plan(pending, drafts, revisions, pending_id, target_id)
+    cards = commit_card_edits(
+        drafts, revisions, [(card, EditCommand(span, text)) for card, span, text in plan],
+        f'resolution:{pending_id}',
+    )
     return ResolutionResult(pending.mark_resolved(pending_id, target_id), cards)
+
+
+def resolve_with_contrast(
+    pending: PendingStore, drafts: DraftStore, revisions: RevisionStore,
+    contrasts: ContrastStore, catalog: CueCatalog, pending_id: int, target_id: int,
+) -> ResolutionResult:
+    """确认归属，同时以确认紧前的两张工作卡生成原话版与勘正版。"""
+    item, plan = _plan(pending, drafts, revisions, pending_id, target_id)
+    specs = {card.card_id: (card.text, span.start, span.end, text) for card, span, text in plan}
+    card_ids = (item.left.card_id, item.right.card_id)
+    lesson_id = catalog.get(card_ids[0]).lesson_id
+    contrast = new_contrast(
+        lesson_id=lesson_id, proof_id=item.proof_id, pending_id=item.pending_id,
+        left_id=card_ids[0], right_id=card_ids[1], specs=specs,
+    )
+    cards = commit_card_edits(
+        drafts, revisions, [(card, EditCommand(span, text)) for card, span, text in plan],
+        f'resolution:{pending_id}',
+    )
+    resolved = pending.mark_resolved(pending_id, target_id)
+    stored = contrasts.create(contrast)
+    return ResolutionResult(resolved, cards, stored)

@@ -57,6 +57,55 @@ class DayTest(WebCase):
         }
         print('POINTWISE_SCENARIO ' + json.dumps(evidence, ensure_ascii=False), flush=True)
 
+    def test_contrast_reading_day(self):
+        """对照领读：跨卡勘误后开对照稿，选字缝共插，成对签出并在网页按号读回。"""
+        proof = self.browser.submit(self.home, 'pair', left=self.jia, right=self.yi)
+        self.assertEqual((proof.proof_text, proof.boundary), ('先 慢读 后', 3))
+        crossed = self.browser.submit(proof, 'proof-edit', start=1, end=4, replacement='轻声')
+        separated = self.browser.submit(crossed, 'separate')
+        contrast = self.browser.submit(separated, 'resolve', target=self.jia, contrast='1')
+        self.assertEqual(contrast.status, 200)
+        self.assertEqual(contrast.contrast_text[('original', self.jia)], '先 慢')
+        self.assertEqual(contrast.contrast_text[('corrected', self.jia)], '先轻声')
+        self.assertEqual(contrast.contrast_text[('original', self.yi)], '读 后')
+        self.assertEqual(contrast.contrast_text[('corrected', self.yi)], ' 后')
+        self.assertEqual(contrast.gaps[(self.yi, 0)], (0, 1))
+        chosen = self.browser.submit(contrast, 'contrast-edit', card=self.yi, start=0, end=0,
+                                     replacement='请', origin=1)
+        self.assertEqual(chosen.contrast_text[('original', self.yi)], '读请 后')
+        self.assertEqual(chosen.contrast_text[('corrected', self.yi)], '请 后')
+        signed = self.browser.submit(chosen, 'contrast-sign')
+        self.assertEqual(signed.status, 200)
+        self.assertEqual(len(signed.numbers), 2)
+        original_number, corrected_number = signed.numbers
+        original = self.browser.get('/read', number=original_number)
+        corrected = self.browser.get('/read', number=corrected_number)
+        expected_original = [(self.jia, 1, '先 慢'), (self.yi, 2, '读请 后')]
+        expected_corrected = [(self.jia, 1, '先轻声'), (self.yi, 2, '请 后')]
+        self.assertEqual(original.issued, expected_original)
+        self.assertEqual(corrected.issued, expected_corrected)
+        self.assertEqual((original.issued_side, corrected.issued_side), ('original', 'corrected'))
+        self.assertEqual(original.provenance, corrected.provenance)
+        evidence = {
+            'case_id': 'v8.contrast_reading',
+            'input': {'left': '先 慢', 'right': '读 后', 'proof_edit': '[1,4)→轻声',
+                      'gap_choice': '乙字缝0 → 原话落点1 → 共插请'},
+            'contrast_original': {'jia': contrast.contrast_text[('original', self.jia)],
+                                  'yi': chosen.contrast_text[('original', self.yi)]},
+            'contrast_corrected': {'jia': contrast.contrast_text[('corrected', self.jia)],
+                                   'yi': chosen.contrast_text[('corrected', self.yi)]},
+            'original_issued': original.issued,
+            'corrected_issued': corrected.issued,
+            'numbers': [original_number, corrected_number],
+            'provenance': original.provenance,
+            'code_paths': ['contrast/model.py', 'contrast/store.py', 'contrast/service.py',
+                           'proofs/resolution.py', 'workspace/contrast_page.py',
+                           'workspace/teacher_actions.py', 'workspace/issue_page.py'],
+            'oracle': '勘误 [1,4) 归甲；乙原话「读 后」勘正「 后」。乙字缝0可落原话0或1，选1把请插在读后。'
+                      '两版按各自号码签发，同一勘误出处。',
+        }
+        print('POINTWISE_SCENARIO ' + json.dumps(evidence, ensure_ascii=False), flush=True)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

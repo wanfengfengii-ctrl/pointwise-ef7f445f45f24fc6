@@ -21,6 +21,23 @@ class EditForm:
     command: EditCommand
 
 
+@dataclass(frozen=True)
+class ContrastEditForm:
+    contrast_id: int
+    version: int
+    card_id: int
+    start: int
+    end: int
+    replacement: str
+    origin: int | None
+
+
+@dataclass(frozen=True)
+class ContrastSignForm:
+    contrast_id: int
+    version: int
+
+
 def decode_fields(encoded: str) -> Fields:
     try:
         return parse_qs(encoded, keep_blank_values=True, strict_parsing=True,
@@ -60,10 +77,8 @@ def parse_edit_form(fields: Fields) -> EditForm:
     version = _integer(one(fields, 'version'), 'version', 0)
     start = _integer(one(fields, 'start'), 'start')
     end = _integer(one(fields, 'end'), 'end')
-    replacement = one(fields, 'replacement').replace('\r\n', '\n').replace('\r', '\n')
-    if any(ord(character) < 32 and character not in '\n\t' for character in replacement):
-        raise FormError('替换文字含有不可显示的控制字符')
-    return EditForm(kind, object_id(fields, 'object'), version, EditCommand(TextRange(start, end), replacement))
+    return EditForm(kind, object_id(fields, 'object'), version,
+                    EditCommand(TextRange(start, end), _replacement_text(fields)))
 
 
 def parse_pair_form(fields: Fields) -> tuple[str, int, int]:
@@ -78,5 +93,36 @@ def parse_resolution_form(fields: Fields) -> tuple[int, int]:
     return object_id(fields, 'pending'), object_id(fields, 'target')
 
 
+def parse_resolution_request(fields: Fields) -> tuple[int, int, bool]:
+    open_contrast = one(fields, 'contrast').strip() not in {'', '0'} if 'contrast' in fields else False
+    return object_id(fields, 'pending'), object_id(fields, 'target'), open_contrast
+
+
 def parse_issue_form(fields: Fields) -> tuple[str, tuple[int, ...]]:
     return one(fields, 'lesson'), tuple(_integer(value, 'cards', 1) for value in fields.get('cards', []))
+
+
+def _replacement_text(fields: Fields) -> str:
+    replacement = one(fields, 'replacement').replace('\r\n', '\n').replace('\r', '\n')
+    if any(ord(character) < 32 and character not in '\n\t' for character in replacement):
+        raise FormError('替换文字含有不可显示的控制字符')
+    return replacement
+
+
+def parse_contrast_edit_form(fields: Fields) -> ContrastEditForm:
+    version = _integer(one(fields, 'version'), 'version', 0)
+    start = _integer(one(fields, 'start'), 'start')
+    end = _integer(one(fields, 'end'), 'end')
+    origin = None
+    raw_origin = one(fields, 'origin') if 'origin' in fields else ''
+    if raw_origin.strip():
+        origin = _integer(raw_origin.strip(), 'origin')
+    return ContrastEditForm(
+        object_id(fields, 'contrast'), version, object_id(fields, 'card'),
+        start, end, _replacement_text(fields), origin,
+    )
+
+
+def parse_contrast_sign_form(fields: Fields) -> ContrastSignForm:
+    return ContrastSignForm(object_id(fields, 'contrast'),
+                            _integer(one(fields, 'version'), 'version', 0))

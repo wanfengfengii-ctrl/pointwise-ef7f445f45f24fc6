@@ -48,9 +48,17 @@ class Page(HTMLParser):
         self.proof_text: str | None = None
         self.number: int | None = None
         self.confirmed: int | None = None
+        self.contrast: int | None = None
+        self.contrast_version: int | None = None
+        self.contrast_text: dict[tuple[str, int], str] = {}
+        self.gaps: dict[tuple[int, int], tuple[int, ...]] = {}
+        self.numbers: list[int] = []
+        self.issued_side: str | None = None
+        self.provenance: int | None = None
         self._form: Form | None = None
         self._select: str | None = None
         self._capture: tuple[str, str, int] | None = None
+        self._capture_side: str | None = None
         self._parts: list[str] = []
         self.feed(html)
         self.close()
@@ -68,12 +76,25 @@ class Page(HTMLParser):
             self.ready[int(attrs['data-card-status'])] = attrs['data-ready'] == 'yes'
         if 'data-number' in attrs:
             self.number = int(attrs['data-number'])
+            self.numbers.append(int(attrs['data-number']))
         if 'data-confirmed-for' in attrs:
             self.confirmed = int(attrs['data-confirmed-for'])
-        for kind in ('draft', 'issued', 'replacement', 'proof-text'):
+        if 'data-contrast' in attrs:
+            self.contrast = int(attrs['data-contrast'])
+            self.contrast_version = int(attrs['data-version'])
+        if 'data-gap' in attrs:
+            origins = attrs.get('data-origins', '')
+            parsed = tuple(int(value) for value in origins.split(',') if value)
+            self.gaps[(int(attrs.get('data-gap-card', '0')), int(attrs['data-gap']))] = parsed
+        if 'data-version-side' in attrs:
+            self.issued_side = attrs['data-version-side']
+        if 'data-provenance' in attrs:
+            self.provenance = int(attrs['data-provenance'])
+        for kind in ('draft', 'issued', 'replacement', 'proof-text', 'contrast-text'):
             if f'data-{kind}' in attrs:
                 identifier = int(attrs[f'data-{kind}'])
                 self._capture = (tag, kind, identifier)
+                self._capture_side = attrs.get('data-side')
                 self._parts = []
                 if kind == 'draft':
                     self.revisions[identifier] = int(attrs['data-revision'])
@@ -124,7 +145,10 @@ class Page(HTMLParser):
             self.replacements[identifier] = text
         elif kind == 'proof-text':
             self.proof_text = text
+        elif kind == 'contrast-text':
+            self.contrast_text[(self._capture_side or '', identifier)] = text
         self._capture = None
+        self._capture_side = None
 
 
 class Browser:

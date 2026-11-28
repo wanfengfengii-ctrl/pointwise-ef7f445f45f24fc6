@@ -81,9 +81,35 @@ CREATE TABLE IF NOT EXISTS pending_replacements (
 );
 CREATE INDEX IF NOT EXISTS pending_left_open ON pending_replacements(left_id) WHERE target_id IS NULL;
 CREATE INDEX IF NOT EXISTS pending_right_open ON pending_replacements(right_id) WHERE target_id IS NULL;
+CREATE TABLE IF NOT EXISTS contrast_drafts (
+    contrast_id INTEGER PRIMARY KEY,
+    lesson_id TEXT NOT NULL REFERENCES lessons(lesson_id),
+    proof_id INTEGER NOT NULL REFERENCES proofs(proof_id),
+    pending_id INTEGER NOT NULL UNIQUE REFERENCES pending_replacements(pending_id),
+    left_id INTEGER NOT NULL REFERENCES cues(card_id),
+    right_id INTEGER NOT NULL REFERENCES cues(card_id),
+    version INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+    next_token INTEGER NOT NULL DEFAULT 0 CHECK (next_token >= 0),
+    CHECK (left_id <> right_id)
+);
+CREATE TABLE IF NOT EXISTS contrast_sides (
+    contrast_id INTEGER NOT NULL REFERENCES contrast_drafts(contrast_id),
+    side TEXT NOT NULL CHECK (side IN ('original', 'corrected')),
+    left_text TEXT NOT NULL,
+    right_text TEXT NOT NULL,
+    left_tokens TEXT NOT NULL,
+    right_tokens TEXT NOT NULL,
+    PRIMARY KEY (contrast_id, side)
+);
 CREATE TABLE IF NOT EXISTS issued_sets (
     number INTEGER PRIMARY KEY,
     lesson_id TEXT NOT NULL REFERENCES lessons(lesson_id)
+);
+CREATE TABLE IF NOT EXISTS contrast_issued (
+    number INTEGER PRIMARY KEY REFERENCES issued_sets(number),
+    contrast_id INTEGER NOT NULL REFERENCES contrast_drafts(contrast_id),
+    side TEXT NOT NULL CHECK (side IN ('original', 'corrected')),
+    provenance_pending_id INTEGER NOT NULL REFERENCES pending_replacements(pending_id)
 );
 CREATE TABLE IF NOT EXISTS issued_cards (
     number INTEGER NOT NULL REFERENCES issued_sets(number),
